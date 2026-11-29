@@ -1,0 +1,308 @@
+<title>감염 의심 점수 계산기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<style>
+/* Layout: conclusion headline; left = patient inputs, right = score, reasons, cutoff. Only red = alert. */
+:root {
+  --bg: #ffffff; --panel: #f7f8fa; --ink: #1c2230; --title: #0e3a78; --muted: #7d8492;
+  --line: #e4e7ec; --bar: #c3c8d0; --bar-strong: #8a919c; --alert: #c00000; --note: #fff8e3;
+  --btn: #ffffff;
+  --font: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #1b1f27; --ink: #e6e8ec; --title: #8fb4ec; --muted: #9399a5; --line: #2b313c;
+    --bar: #4a515d; --bar-strong: #7c8594; --alert: #ff5c5c; --note: #2a2618; --btn: #232833; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1b1f27; --ink: #e6e8ec; --title: #8fb4ec; --muted: #9399a5; --line: #2b313c;
+  --bar: #4a515d; --bar-strong: #7c8594; --alert: #ff5c5c; --note: #2a2618; --btn: #232833; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 26px 34px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+header { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; color: var(--title); font-size: clamp(22px, 3.2vw, 32px); font-weight: 800; letter-spacing: -0.02em; text-wrap: balance; }
+.sub { margin: 0; color: var(--muted); font-size: 14px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; }
+@media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border-top: 3px solid var(--bar-strong); padding: 18px 20px 20px; display: grid; gap: 14px; min-width: 0; }
+.card.is-alert { border-top-color: var(--alert); }
+.card h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--muted); }
+.is-alert h2.k { color: var(--alert); }
+.hint { margin: -8px 0 0; font-size: 13px; color: var(--muted); }
+.col { display: grid; gap: 20px; min-width: 0; }
+
+/* inputs */
+.presets { display: flex; gap: 8px; flex-wrap: wrap; }
+.presets button { font: inherit; font-size: 14px; padding: 6px 14px; border: 1px solid var(--line); background: var(--btn); color: var(--ink); border-radius: 999px; cursor: pointer; }
+.presets button:hover { border-color: var(--bar-strong); }
+.presets button:focus-visible, .seg button:focus-visible, summary:focus-visible { outline: 2px solid var(--title); outline-offset: 2px; }
+.inputs { display: grid; gap: 12px; }
+.inp { display: grid; grid-template-columns: 92px minmax(0, 1fr) 112px; gap: 4px 12px; align-items: center; }
+.inp label { font-weight: 700; }
+.inp .meta { grid-column: 2 / -1; font-size: 12px; color: var(--muted); margin-top: -6px; }
+.inp input[type=range] { width: 100%; accent-color: var(--title); }
+.num { display: flex; align-items: center; gap: 4px; }
+.num input { width: 64px; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; padding: 3px 6px; border: 1px solid var(--line); background: var(--btn); color: var(--ink); border-radius: 4px; text-align: right; }
+.num span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sex { display: inline-flex; justify-self: start; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 500; }
+details .inputs { margin-top: 12px; }
+@media (max-width: 460px) { .inp { grid-template-columns: 1fr auto; } .inp input[type=range] { grid-column: 1 / -1; grid-row: 2; } .inp .meta { grid-column: 1 / -1; margin-top: 0; } }
+
+/* score */
+.score-line { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.score { font-size: clamp(48px, 7vw, 68px); font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--bar-strong); }
+.is-alert .score { color: var(--alert); }
+.pill { font-weight: 700; font-size: 15px; padding: 5px 14px; border-radius: 999px; background: var(--line); color: var(--muted); }
+.is-alert .pill { background: var(--alert); color: #fff; }
+.gauge { position: relative; height: 52px; }
+.gauge .track { position: absolute; left: 0; right: 0; top: 22px; height: 10px; background: var(--line); border-radius: 5px; }
+.gauge .fill { position: absolute; left: 0; top: 22px; height: 10px; background: var(--bar-strong); border-radius: 5px; transition: width .25s; }
+.is-alert .gauge .fill { background: var(--alert); }
+.gauge .thr { position: absolute; top: 14px; width: 2px; height: 26px; background: var(--ink); transition: left .25s; }
+.gauge .thr span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 12px; white-space: nowrap; font-weight: 500; }
+.gauge .ticks { position: absolute; left: 0; right: 0; top: 37px; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { font: inherit; font-size: 14px; padding: 5px 14px; border: 0; background: var(--btn); color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--title); color: var(--bg); font-weight: 700; }
+.cut { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.stat { display: grid; gap: 0; }
+.stat .lab { font-size: 13px; font-weight: 700; color: var(--muted); }
+.stat .num2 { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--bar-strong); }
+.stat.key .lab, .stat.key .num2 { color: var(--alert); }
+.stat small { font-size: 12px; color: var(--muted); }
+
+/* reasons */
+.reasons { display: grid; gap: 12px; }
+.reason { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
+.reason .name { font-weight: 700; }
+.reason .d { font-weight: 700; font-variant-numeric: tabular-nums; }
+.reason .bar { grid-column: 1 / -1; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.reason .bar i { display: block; height: 100%; background: var(--bar); border-radius: 5px; transition: width .25s; }
+.reason:first-child .bar i { background: var(--bar-strong); }
+.empty { color: var(--muted); font-size: 14px; margin: 0; }
+footer { font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .gauge .fill, .gauge .thr, .reason .bar i { transition: none; } }
+</style>
+
+<!-- 아래 블록은 export_model_dashboard.py 가 실제 XGBoost 모델로 바꿔 넣습니다.
+     지금 값은 예시 계산식(오즈비 근사)입니다. -->
+<script id="model-data" type="application/json">
+{"kind":"logit","b0":-0.62,
+ "items":[
+  {"key":"Temp","name":"체온","unit":"℃","normal":"정상 36.5–37.5","step":0.1,"main":true,"median":37.0,"min":35.5,"max":39.5,"sd":0.58,"beta":0.358},
+  {"key":"RR","name":"호흡수","unit":"회/분","normal":"정상 12–20","step":1,"main":true,"median":19,"min":10,"max":35,"sd":3.9,"beta":0.293},
+  {"key":"HR","name":"심박수","unit":"회/분","normal":"정상 60–100","step":1,"main":true,"median":87,"min":50,"max":140,"sd":17,"beta":0.231},
+  {"key":"MAP","name":"평균동맥압","unit":"mmHg","normal":"정상 70–100","step":1,"main":true,"median":78,"min":50,"max":115,"sd":13.5,"beta":-0.186},
+  {"key":"WBC","name":"백혈구","unit":"×10³/µL","normal":"정상 4–11","step":0.1,"main":true,"median":10.0,"min":2.0,"max":30.0,"sd":5.5,"beta":0.191},
+  {"key":"age","name":"나이","unit":"세","normal":"","step":1,"main":true,"median":66,"min":20,"max":95,"sd":18,"beta":0.199},
+  {"key":"SpO2","name":"산소포화도","unit":"%","normal":"정상 95 이상","step":1,"main":false,"median":97,"min":85,"max":100,"sd":2.5,"beta":0.068},
+  {"key":"Lactate","name":"젖산","unit":"mmol/L","normal":"정상 2 이하","step":0.1,"main":false,"median":1.6,"min":0.5,"max":8.0,"sd":1.4,"beta":-0.010},
+  {"key":"Creatinine","name":"크레아티닌","unit":"mg/dL","normal":"정상 0.6–1.2","step":0.1,"main":false,"median":1.0,"min":0.3,"max":6.0,"sd":1.2,"beta":0.113},
+  {"key":"Bilirubin","name":"빌리루빈","unit":"mg/dL","normal":"정상 1.2 이하","step":0.1,"main":false,"median":0.7,"min":0.2,"max":10.0,"sd":2.0,"beta":0.174},
+  {"key":"Bicarbonate","name":"중탄산염","unit":"mEq/L","normal":"정상 22–28","step":1,"main":false,"median":24,"min":12,"max":36,"sd":4.5,"beta":0.077},
+  {"key":"Platelet","name":"혈소판","unit":"×10³/µL","normal":"정상 150–400","step":1,"main":false,"median":200,"min":30,"max":500,"sd":100,"beta":-0.030}
+ ],
+ "sex_beta":0.03,
+ "curve":[{"thr":0.431,"fn":461,"fp":1312},{"thr":0.49,"fn":592,"fp":1003}],
+ "n_pos":1916,"n_neg":4539,"default_thr":0.431,
+ "note":"지금 점수는 오즈비(1 SD당)로 만든 예시 계산식이라 실제 XGBoost 점수와 다릅니다. export_model_dashboard.py를 실행하면 실제 모델 점수로 바뀝니다. 놓친 환자·오경보 수는 test 6,455명 실제 결과입니다."}
+</script>
+
+<div class="wrap">
+  <header>
+    <h1 id="headline">이 환자에게 감염 의심 알림이 뜹니다.</h1>
+    <p class="sub">값을 바꾸면 점수가 바로 다시 계산됩니다. 직전 24시간 생체신호·혈액검사를 넣는다고 생각하면 됩니다.</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>환자 값 넣기</h2>
+      <div class="presets">
+        <button type="button" id="pNormal">평범한 환자</button>
+        <button type="button" id="pFever">열나고 숨 가쁜 환자</button>
+        <button type="button" id="pShock">혈압 떨어진 환자</button>
+      </div>
+      <div class="inputs" id="mainInputs"></div>
+      <div class="inp">
+        <label>성별</label>
+        <div class="sex seg" role="group" aria-label="성별">
+          <button type="button" id="sexF" aria-pressed="true">여성</button>
+          <button type="button" id="sexM" aria-pressed="false">남성</button>
+        </div>
+      </div>
+      <details id="more">
+        <summary>혈액검사 더 넣기</summary>
+        <div class="inputs" id="moreInputs"></div>
+      </details>
+    </section>
+
+    <div class="col">
+      <section class="card" id="scoreCard" aria-live="polite">
+        <h2 class="k">감염 의심 위험 점수</h2>
+        <div class="score-line">
+          <span class="score" id="score">0.00</span>
+          <span class="pill" id="pill">알림</span>
+        </div>
+        <div class="gauge" aria-hidden="true">
+          <div class="track"></div><div class="fill" id="fill"></div>
+          <div class="thr" id="thrMark"><span id="thrLabel">기준 0.43</span></div>
+          <div class="ticks"><span>0</span><span>0.5</span><span>1</span></div>
+        </div>
+        <div class="cut">
+          <span>알림 기준</span>
+          <div class="seg" role="group" aria-label="알림 기준" id="cutSeg"></div>
+        </div>
+        <div class="stats">
+          <div class="stat key"><span class="lab">이 기준에서 놓친 감염 의심 환자</span><span class="num2" id="fn">461명</span><small id="posSub"></small></div>
+          <div class="stat"><span class="lab">오경보</span><span class="num2" id="fp">1,312건</span><small id="negSub"></small></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>점수를 올린 값</h2>
+        <p class="hint">그 값을 보통 환자 값(중앙값)으로 바꾸면 점수가 얼마나 내려가는지</p>
+        <div class="reasons" id="reasons"></div>
+      </section>
+    </div>
+  </div>
+  <footer id="note"></footer>
+</div>
+
+<script>
+(function () {
+  var M = JSON.parse(document.getElementById("model-data").textContent);
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n) { return Number(n).toLocaleString("ko-KR"); };
+  var f2 = function (x) { return (Math.round(x * 100) / 100).toFixed(2); };
+  var dec = function (it) { return it.step < 1 ? 1 : 0; };
+  var state = { sex: 0, vals: {} };
+  var curve = M.curve.slice().sort(function (a, b) { return a.thr - b.thr; });
+  var cut = curve[0];
+  curve.forEach(function (c) { if (Math.abs(c.thr - M.default_thr) < Math.abs(cut.thr - M.default_thr)) cut = c; });
+
+  function predict(vals, sex) {
+    var z;
+    if (M.kind === "xgb") {
+      var x = M.base.slice();
+      M.items.forEach(function (it) {
+        var v = vals[it.key];
+        it.idx.forEach(function (j) { x[j] = v; });
+        if (it.miss_idx >= 0) x[it.miss_idx] = 0;
+      });
+      if (M.sex_idx >= 0) x[M.sex_idx] = sex;
+      z = M.offset;
+      for (var k = 0; k < M.trees.length; k++) {
+        var t = M.trees[k], i = 0;
+        while (t.f[i] >= 0) i = x[t.f[i]] < t.t[i] ? t.l[i] : t.r[i];
+        z += t.v[i];
+      }
+    } else {
+      z = M.b0 + sex * (M.sex_beta || 0);
+      M.items.forEach(function (it) { z += it.beta * (vals[it.key] - it.median) / it.sd; });
+    }
+    return 1 / (1 + Math.exp(-z));
+  }
+
+  function makeInput(it, box) {
+    var row = document.createElement("div");
+    row.className = "inp";
+    var id = "in-" + it.key;
+    row.innerHTML = '<label for="' + id + '"></label><input type="range" id="r-' + it.key + '" aria-label="">' +
+      '<div class="num"><input type="number" id="' + id + '" inputmode="decimal"><span></span></div><div class="meta"></div>';
+    row.querySelector("label").textContent = it.name;
+    var r = row.querySelector("input[type=range]"), n = row.querySelector("input[type=number]");
+    r.setAttribute("aria-label", it.name);
+    [r, n].forEach(function (e) { e.min = it.min; e.max = it.max; e.step = it.step; });
+    row.querySelector(".num span").textContent = it.unit;
+    row.querySelector(".meta").textContent = (it.normal ? it.normal + " · " : "") + "보통 환자 " + it.median;
+    r.addEventListener("input", function () { set(it.key, +r.value); });
+    n.addEventListener("change", function () {
+      var v = parseFloat(n.value);
+      if (isNaN(v)) v = it.median;
+      set(it.key, Math.min(it.max, Math.max(it.min, v)));
+    });
+    box.appendChild(row);
+  }
+
+  function set(key, v) { state.vals[key] = v; render(); }
+  function setMany(obj, sex) {
+    M.items.forEach(function (it) { state.vals[it.key] = obj[it.key] != null ? Math.min(it.max, Math.max(it.min, obj[it.key])) : it.median; });
+    if (sex != null) state.sex = sex;
+    render();
+  }
+
+  M.items.forEach(function (it) { makeInput(it, it.main ? $("mainInputs") : $("moreInputs")); });
+  curve.forEach(function (c) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = f2(c.thr);
+    b.addEventListener("click", function () { cut = c; render(); });
+    c.btn = b; $("cutSeg").appendChild(b);
+  });
+  $("sexF").addEventListener("click", function () { state.sex = 0; render(); });
+  $("sexM").addEventListener("click", function () { state.sex = 1; render(); });
+  $("pNormal").addEventListener("click", function () { setMany({}, 0); });
+  $("pFever").addEventListener("click", function () { setMany({ Temp: 38.9, RR: 26, HR: 112, WBC: 14.2, age: 67 }, 0); });
+  $("pShock").addEventListener("click", function () { setMany({ Temp: 38.3, RR: 24, HR: 120, MAP: 58, WBC: 16.5, Lactate: 4.2, Creatinine: 2.1, age: 74 }, 1); });
+  $("posSub").textContent = "실제 감염 의심 " + fmt(M.n_pos) + "명 가운데";
+  $("negSub").textContent = "감염 의심 아닌 " + fmt(M.n_neg) + "명 가운데";
+  $("note").textContent = M.note;
+
+  function render() {
+    var p = predict(state.vals, state.sex);
+    var alert = p >= cut.thr;
+    M.items.forEach(function (it) {
+      var v = state.vals[it.key];
+      $("r-" + it.key).value = v;
+      var n = $("in-" + it.key);
+      if (document.activeElement !== n) n.value = v.toFixed(dec(it));
+    });
+    $("sexF").setAttribute("aria-pressed", state.sex === 0);
+    $("sexM").setAttribute("aria-pressed", state.sex === 1);
+    curve.forEach(function (c) { c.btn.setAttribute("aria-pressed", c === cut); });
+    $("scoreCard").classList.toggle("is-alert", alert);
+    $("score").textContent = f2(p);
+    $("pill").textContent = alert ? "알림" : "알림 없음";
+    $("fill").style.width = (p * 100) + "%";
+    $("thrMark").style.left = "calc(" + (cut.thr * 100) + "% - 1px)";
+    $("thrLabel").textContent = "기준 " + f2(cut.thr);
+    $("fn").textContent = fmt(cut.fn) + "명";
+    $("fp").textContent = fmt(cut.fp) + "건";
+    $("headline").textContent = alert ? "이 환자에게 감염 의심 알림이 뜹니다." : "지금 값으로는 알림이 뜨지 않습니다.";
+
+    var rs = [];
+    M.items.forEach(function (it) {
+      if (state.vals[it.key] === it.median) return;
+      var alt = Object.assign({}, state.vals); alt[it.key] = it.median;
+      var d = p - predict(alt, state.sex);
+      if (d > 0.005) rs.push({ it: it, d: d });
+    });
+    rs.sort(function (a, b) { return b.d - a.d; });
+    rs = rs.slice(0, 3);
+    var box = $("reasons"); box.innerHTML = "";
+    if (!rs.length) {
+      var e = document.createElement("p"); e.className = "empty";
+      e.textContent = "보통 환자와 비슷해서 점수를 크게 올린 값이 없습니다.";
+      box.appendChild(e);
+      return;
+    }
+    var mx = rs[0].d;
+    rs.forEach(function (r) {
+      var el = document.createElement("div"); el.className = "reason";
+      el.innerHTML = '<span class="name"></span><span class="d"></span><div class="bar"><i></i></div>';
+      el.querySelector(".name").textContent = r.it.name + " " + state.vals[r.it.key].toFixed(dec(r.it)) + r.it.unit;
+      el.querySelector(".d").textContent = "+" + f2(r.d);
+      el.querySelector("i").style.width = Math.max(4, Math.round(100 * r.d / mx)) + "%";
+      box.appendChild(el);
+    });
+  }
+  setMany({ Temp: 38.9, RR: 26, HR: 112, WBC: 14.2, age: 67 }, 0);
+})();
+</script>
